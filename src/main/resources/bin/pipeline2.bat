@@ -101,9 +101,11 @@ rem # # # # # # # # # # # # # # # # # # # # # # # # # # # # # # # # # # # # # # 
     set ENABLE_OSGI=false
     set ENABLE_PERSISTENCE=true
     set ENABLE_SHELL=false
+    set CLI_MODE=false
 
 :RUN_LOOP
     if [%1]==[] goto :EXECUTE
+    if "%1" == "cli" goto :EXECUTE_CLI
     if "%1" == "osgi" goto :EXECUTE_OSGI
     if "%1" == "remote" goto :EXECUTE_REMOTE
     if "%1" == "local" goto :EXECUTE_LOCAL
@@ -120,6 +122,14 @@ goto :EXECUTE
     set ENABLE_OSGI=true
     shift
 goto :RUN_LOOP
+
+:EXECUTE_CLI
+    set PIPELINE2_WS_LOCALFS=true
+    set PIPELINE2_WS_AUTHENTICATION=false
+    set CLI_MODE=true
+    shift
+    rem stop parsing argument
+goto :EXECUTE
 
 :EXECUTE_REMOTE
     set PIPELINE2_WS_LOCALFS=false
@@ -150,28 +160,46 @@ goto :RUN_LOOP
 goto :RUN_LOOP
 
 :EXECUTE
-    if not exist "%PIPELINE2_HOME%\system\webservice" (
-        rem fatal
-        set exitCode=3
-        goto END
-    )
     if %ENABLE_OSGI% == true (
         if not exist "%PIPELINE2_HOME%\system\osgi\bootstrap" (
             call:warn OSGi can not be enabled
             set ENABLE_OSGI=false
         )
     )
+
+    if %CLI_MODE% == false (
+        if not exist "%PIPELINE2_HOME%\system\webservice" (
+            rem fatal
+            set exitCode=3
+            goto END
+        )
+        set PATHS=!PATHS! system\webservice
+        set MAIN=org.daisy.pipeline.webservice.restlet.impl.PipelineWebService
+        if %ENABLE_OSGI% == true (
+            set PATHS=!PATHS! system\osgi\webservice
+        ) else (
+            set PATHS=!PATHS! system\no-osgi\webservice
+        )
+        
+    ) else (
+        if not exist "%PIPELINE2_HOME%\system\simple-api" (
+            rem fatal
+            set exitCode=3
+            goto END
+        )
+
+        set PATHS=!PATHS! system\simple-api
+        set MAIN=SimpleAPI %*
+    )
+    
+    
     if %ENABLE_OSGI% == true (
         set PATHS=!PATHS! system\osgi\bundles
     ) else (
         set PATHS=!PATHS! system\no-osgi
     )
-    set PATHS=!PATHS! system\webservice
-    if %ENABLE_OSGI% == true (
-        set PATHS=!PATHS! system\osgi\webservice
-    ) else (
-        set PATHS=!PATHS! system\no-osgi\webservice
-    )
+    
+    
     if %ENABLE_SHELL% == true (
         if %ENABLE_OSGI% == true (
             set PATHS=!PATHS! system\osgi\gogo
@@ -221,7 +249,7 @@ goto :RUN_LOOP
                 rem )
             )
         )
-        set MAIN=org.daisy.pipeline.webservice.restlet.impl.PipelineWebService
+        
     )
 
     rem Execute the Java Virtual Machine

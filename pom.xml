@@ -9,7 +9,7 @@
   </parent>
   <groupId>org.daisy.pipeline</groupId>
   <artifactId>assembly</artifactId>
-  <version>1.15.6-SNAPSHOT</version>
+  <version>1.15.5</version>
   <packaging>jar</packaging>
   <name>DAISY Pipeline 2 :: Assembly</name>
   <description>Builds the main distribution of the DAISY Pipeline 2.</description>
@@ -17,7 +17,7 @@
     <connection>scm:git:git@github.com:daisy/pipeline-assembly.git</connection>
     <url>scm:git:git@github.com:daisy/pipeline-assembly.git</url>
     <developerConnection>scm:git:git@github.com:daisy/pipeline-assembly.git</developerConnection>
-    <tag>HEAD</tag>
+    <tag>v1.15.5</tag>
   </scm>
   <properties>
     <cli.version>2.4.0</cli.version>
@@ -3083,7 +3083,7 @@
                   <goal>generate-spi-classes</goal>
                 </goals>
                 <configuration>
-                  <includes>SimpleAPI</includes>
+                  <includes>api.SimpleAPI</includes>
                 </configuration>
               </execution>
             </executions>
@@ -3098,8 +3098,8 @@
                   <goal>compile</goal>
                 </goals>
                 <configuration>
-                  <source>10</source>
-                  <target>10</target>
+                  <source>8</source>
+                  <target>8</target>
                 </configuration>
               </execution>
             </executions>
@@ -3119,7 +3119,7 @@
                     <resource>
                       <directory>${project.build.outputDirectory}</directory>
                       <includes>
-                        <include>*.class</include>
+                        <include>**/*.class</include>
                         <include>META-INF/services/*</include>
                       </includes>
                     </resource>
@@ -3413,6 +3413,40 @@
                   <filters>
                     <filter>src/main/assembly/dist.properties</filter>
                     <filter>src/main/assembly/dist-win.properties</filter>
+                  </filters>
+                  <appendAssemblyId>true</appendAssemblyId>
+                </configuration>
+              </execution>
+            </executions>
+          </plugin>
+        </plugins>
+      </build>
+    </profile>
+    <profile>
+      <id>assemble-sad-zip</id>
+      <build>
+        <plugins>
+          <plugin>
+            <artifactId>maven-assembly-plugin</artifactId>
+            <executions>
+              <execution>
+                <id>default-cli</id> <!-- run directly from Makefile -->
+                <!-- <id>assemble-sad-zip</id> -->
+                <!-- <phase>prepare-package</phase> -->
+                <goals>
+                  <goal>single</goal>
+                </goals>
+                <configuration>
+                  <attach>false</attach> <!-- installed by Makefile -->
+                  <formats>
+                    <format>zip</format>
+                  </formats>
+                  <descriptors>
+                    <descriptor>src/main/assembly/dist-sad.xml</descriptor>
+                  </descriptors>
+                  <filters>
+                    <filter>src/main/assembly/dist.properties</filter>
+                    <filter>src/main/assembly/dist-sad.properties</filter>
                   </filters>
                   <appendAssemblyId>true</appendAssemblyId>
                 </configuration>

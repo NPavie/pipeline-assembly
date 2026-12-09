@@ -62,7 +62,7 @@ INSTALL_DIR                  := $(MVN_LOCAL_REPOSITORY)/org/daisy/pipeline/assem
 
 include deps.mk
 
-.PHONY : deb rpm zip-linux zip-mac zip-win deb-cli rpm-cli
+.PHONY : deb rpm zip-linux zip-mac zip-win deb-cli rpm-cli zip-win-embedded
 
 deb         : $(INSTALL_DIR)/assembly-$(assembly/VERSION)$(CLASSIFIER).deb
 rpm         : $(INSTALL_DIR)/assembly-$(assembly/VERSION)$(CLASSIFIER).rpm
@@ -72,6 +72,8 @@ zip-win     : $(INSTALL_DIR)/assembly-$(assembly/VERSION)$(CLASSIFIER)-win.zip
 deb-cli     : $(INSTALL_DIR)/assembly-$(assembly/VERSION)$(CLASSIFIER)-cli.deb
 rpm-cli     : $(INSTALL_DIR)/assembly-$(assembly/VERSION)$(CLASSIFIER)-cli.rpm
 
+zip-win-embedded : $(INSTALL_DIR)/assembly-$(assembly/VERSION)$(CLASSIFIER)-win-embedded.zip
+
 .PHONY : release-descriptor
 release-descriptor : target/release-descriptor/releaseDescriptor.xml
 target/release-descriptor/releaseDescriptor.xml : mvn -Pgenerate-release-descriptor
@@ -79,7 +81,8 @@ target/release-descriptor/releaseDescriptor.xml : mvn -Pgenerate-release-descrip
 # some artifacts are installed through command line
 $(INSTALL_DIR)/assembly-$(assembly/VERSION)$(CLASSIFIER)-linux.zip   \
 $(INSTALL_DIR)/assembly-$(assembly/VERSION)$(CLASSIFIER)-mac.zip     \
-$(INSTALL_DIR)/assembly-$(assembly/VERSION)$(CLASSIFIER)-win.zip     : $(INSTALL_DIR)/assembly-$(assembly/VERSION)$(CLASSIFIER)% : target/assembly-$(assembly/VERSION)%
+$(INSTALL_DIR)/assembly-$(assembly/VERSION)$(CLASSIFIER)-win.zip     \
+$(INSTALL_DIR)/assembly-$(assembly/VERSION)$(CLASSIFIER)-win-embedded.zip     : $(INSTALL_DIR)/assembly-$(assembly/VERSION)$(CLASSIFIER)% : target/assembly-$(assembly/VERSION)%
 ifndef DUMP_PROFILES
 	exec("$(SHELL)", $(call quote-for-java,$(MVN)), "--",                                                      \
 	     "install:install-file",                                                                               \
@@ -204,6 +207,18 @@ ifndef DUMP_PROFILES
 	exit(new File("$@").exists());
 endif
 endif # --without-jre
+
+target/assembly-$(assembly/VERSION)-win-embedded.zip                           : mvn -Pwithout-persistence \
+																					 -Pwithout-webservice \
+                                                                                     -Pwithout-cli \
+                                                                                     -Pwith-simple-api \
+                                                                                     -Pcopy-artifacts \
+                                                                                     -Pbuild-jre-win64 \
+																					 -Pbuild-jre-win32
+ifndef DUMP_PROFILES
+	exec("$(SHELL)", $(call quote-for-java,$(MVN)), "--", "assembly:single", "-Passemble-win-embedded-zip");
+endif
+
 $(INSTALL_DIR)/assembly-$(assembly/VERSION)$(CLASSIFIER)-cli.deb              : mvn -Pcopy-artifacts \
                                                                                     -Pgenerate-release-descriptor \
                                                                                     -Punpack-cli-linux \

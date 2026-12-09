@@ -3423,7 +3423,7 @@
       </build>
     </profile>
     <profile>
-      <id>assemble-sad-zip</id>
+      <id>assemble-win-embedded-zip</id>
       <build>
         <plugins>
           <plugin>
@@ -3431,7 +3431,7 @@
             <executions>
               <execution>
                 <id>default-cli</id> <!-- run directly from Makefile -->
-                <!-- <id>assemble-sad-zip</id> -->
+                <!-- <id>assemble-win-embedded-zip</id> -->
                 <!-- <phase>prepare-package</phase> -->
                 <goals>
                   <goal>single</goal>
@@ -3442,11 +3442,11 @@
                     <format>zip</format>
                   </formats>
                   <descriptors>
-                    <descriptor>src/main/assembly/dist-sad.xml</descriptor>
+                    <descriptor>src/main/assembly/dist-win-embedded.xml</descriptor>
                   </descriptors>
                   <filters>
                     <filter>src/main/assembly/dist.properties</filter>
-                    <filter>src/main/assembly/dist-sad.properties</filter>
+                    <filter>src/main/assembly/dist-win-embedded.properties</filter>
                   </filters>
                   <appendAssemblyId>true</appendAssemblyId>
                 </configuration>

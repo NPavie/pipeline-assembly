@@ -16,6 +16,7 @@ import org.daisy.pipeline.job.Job;
 import java.util.List;
 
 import api.CommandLineJob;
+import api.ScriptScopeClassLoader;
 import api.SimpleAPI;
 
 public class CommandLineInterface {
@@ -97,6 +98,8 @@ public class CommandLineInterface {
 						throw new Exception("The 'id' option is required for the ScriptDetails command");
 					}
 					String scriptId = options.get("id").get(0);
+					Thread.currentThread().setContextClassLoader(
+						ScriptScopeClassLoader.forScript(scriptId, Thread.currentThread().getContextClassLoader()));
 					System.out.println("Retrieving details for script " + scriptId + "...");
 					result = SimpleAPI.getInstance().getScriptDetails(scriptId);
 					System.out.println("Writing script details to " + outputFile);
@@ -183,6 +186,8 @@ public class CommandLineInterface {
 			for(Map.Entry<String, List<String>> entry : options.entrySet()) {
 				System.out.println("--" + entry.getKey() + " = " + entry.getValue());
 			}
+			Thread.currentThread().setContextClassLoader(
+				ScriptScopeClassLoader.forScript(scriptOrCommand, Thread.currentThread().getContextClassLoader()));
 			job = SimpleAPI.getInstance().startJob(scriptOrCommand, options);
 		} catch (IllegalArgumentException e) {
 			System.err.println(e.getMessage());

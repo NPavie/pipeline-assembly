@@ -29,6 +29,8 @@ import org.daisy.pipeline.job.JobFactory;
 import org.daisy.pipeline.script.Script;
 import org.daisy.pipeline.script.ScriptRegistry;
 import org.daisy.pipeline.script.ScriptService;
+import org.daisy.pipeline.script.XProcScriptService;
+import org.daisy.pipeline.script.impl.StaxXProcScriptParser;
 
 import org.daisy.common.properties.Properties;
 import org.daisy.common.properties.Properties.SettableProperty;
@@ -98,13 +100,33 @@ public class SimpleAPI {
 		this.jobFactory = jobFactory;
 	}
 
-	public CommandLineJob startJob(String scriptName, Map<String,? extends Iterable<String>> options)
-			throws IllegalArgumentException, FileNotFoundException, URISyntaxException {
-		System.out.println(dateFormat.format(new java.util.Date()) + " : Loading conversion script ... ");
+	private Script loadScript(String scriptName) {
+		// Fast path: check static XProcScriptService and ScriptService providers directly before
+		// calling scriptRegistry.getScript(), which synchronously initializes all ScriptServiceProviders
+		// (including Pipeline1ScriptProvider / Pipeline1ClassLoader).
+		for (XProcScriptService s : ServiceLoader.load(XProcScriptService.class)) {
+			if (scriptName.equals(s.getId())) {
+				for (StaxXProcScriptParser parser : ServiceLoader.load(StaxXProcScriptParser.class)) {
+					return parser.parse(s);
+				}
+				break;
+			}
+		}
+		for (ScriptService<?> s : ServiceLoader.load(ScriptService.class)) {
+			if (scriptName.equals(s.getId())) {
+				return s.load();
+			}
+		}
 		ScriptService<?> scriptService = scriptRegistry.getScript(scriptName);
 		if (scriptService == null)
 			throw new IllegalArgumentException(scriptName + " script not found");
-		Script script = scriptService.load();
+		return scriptService.load();
+	}
+
+	public CommandLineJob startJob(String scriptName, Map<String,? extends Iterable<String>> options)
+			throws IllegalArgumentException, FileNotFoundException, URISyntaxException {
+		System.out.println(dateFormat.format(new java.util.Date()) + " : Loading conversion script ... ");
+		Script script = loadScript(scriptName);
 		System.out.println(dateFormat.format(new java.util.Date()) + " : Creating a conversion job ... ");
 		File fileBase = new File(System.getProperty("org.daisy.pipeline.cli.cwd", "."));
 		CommandLineJobParser parser = new CommandLineJobParser(script, fileBase);
@@ -183,10 +205,7 @@ public class SimpleAPI {
 	 * @throws Exception
 	 */
 	public String getScriptDetails(String scriptName) throws Exception {
-		ScriptService<?> scriptService = this.scriptRegistry.getScript(scriptName);
-		if (scriptService == null)
-			throw new IllegalArgumentException(scriptName + " script not found");
-		Script script = scriptService.load();
+		Script script = loadScript(scriptName);
 		TransformerFactory t = TransformerFactory.newInstance();
 		try {
 			Transformer transformer = t.newTransformer();

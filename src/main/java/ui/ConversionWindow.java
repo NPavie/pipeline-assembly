@@ -920,7 +920,7 @@ public class ConversionWindow {
                 updateProgress(0, "Starting conversion ... ");
                 CommandLineJob job = null;
                 try {
-                    job = SimpleAPI.getInstance().startJob(script, options);
+                    job = SimpleAPI.getInstanceForScript(script, options).startJob(script, options);
                 } catch (IllegalArgumentException e) {
                     System.err.println(e.getMessage());
                     System.exit(1);

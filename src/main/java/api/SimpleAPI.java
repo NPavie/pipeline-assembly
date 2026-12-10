@@ -8,6 +8,7 @@ import java.text.DateFormat;
 import java.text.SimpleDateFormat;
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -315,6 +316,10 @@ public class SimpleAPI {
 	 * Singleton thread safe instance of SimpleAPI.
 	 */
 	private static SimpleAPI INSTANCE;
+	private static ClassLoader BASE_CLASS_LOADER;
+	private static ClassLoader INSTANCE_CLASS_LOADER;
+	/** {@code null} when {@link #INSTANCE} was initialized with the full unfiltered classpath. */
+	private static Set<String> INSTANCE_ALLOWED_JARS;
 
 	private static final DateFormat dateFormat = new SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss.SSSX");
 
@@ -323,18 +328,84 @@ public class SimpleAPI {
 		System.out.println(dateFormat.format(new java.util.Date()) + " : Starting the embedded pipeline API ... ");
 	}
 
-	/**
-	 * Get the singleton {@link SimpleAPI} instance.
-	 */
-	public static SimpleAPI getInstance() {
-		if (INSTANCE == null) {
-			for (CreateOnStart o : ServiceLoader.load(CreateOnStart.class))
-				if (INSTANCE == null && o instanceof SimpleAPI)
-					INSTANCE = (SimpleAPI)o;
-			if (INSTANCE == null)
-				throw new IllegalStateException();
-			//System.out.println(dateFormat.format(new java.util.Date()) + " : SimpleAPI instance created");
+	private static ClassLoader getBaseClassLoader() {
+		if (BASE_CLASS_LOADER == null) {
+			ClassLoader cl = SimpleAPI.class.getClassLoader();
+			BASE_CLASS_LOADER = cl != null ? cl : Thread.currentThread().getContextClassLoader();
 		}
+		return BASE_CLASS_LOADER;
+	}
+
+	private static SimpleAPI initWithClassLoader(ClassLoader cl, Set<String> allowedJars) {
+		INSTANCE = null;
+		Thread.currentThread().setContextClassLoader(cl);
+		for (CreateOnStart o : ServiceLoader.load(CreateOnStart.class))
+			if (INSTANCE == null && o instanceof SimpleAPI)
+				INSTANCE = (SimpleAPI)o;
+		if (INSTANCE == null)
+			throw new IllegalStateException();
+		INSTANCE_CLASS_LOADER = cl;
+		INSTANCE_ALLOWED_JARS = allowedJars;
 		return INSTANCE;
+	}
+
+	/**
+	 * Get the singleton {@link SimpleAPI} instance, reusing the currently initialized scope if
+	 * already created.
+	 */
+	public static synchronized SimpleAPI getInstance() {
+		if (INSTANCE != null) {
+			Thread.currentThread().setContextClassLoader(INSTANCE_CLASS_LOADER);
+			return INSTANCE;
+		}
+		ClassLoader current = Thread.currentThread().getContextClassLoader();
+		if (current == null) {
+			current = getBaseClassLoader();
+		}
+		return initWithClassLoader(current, null);
+	}
+
+	/**
+	 * Get a {@link SimpleAPI} instance initialized with the full unfiltered classpath (required
+	 * for enumerating all scripts, datatypes, or settable properties).
+	 */
+	public static synchronized SimpleAPI getUnfilteredInstance() {
+		ClassLoader base = getBaseClassLoader();
+		if (INSTANCE != null && INSTANCE_ALLOWED_JARS == null) {
+			Thread.currentThread().setContextClassLoader(base);
+			return INSTANCE;
+		}
+		return initWithClassLoader(base, null);
+	}
+
+	/**
+	 * Get a {@link SimpleAPI} instance scoped to the transitive module JARs needed for
+	 * {@code scriptId} and {@code options}.
+	 *
+	 * <p>If an unfiltered instance or a scoped instance that already covers all required JARs is
+	 * active, it is reused immediately. If a narrower scoped instance is active (e.g. the user
+	 * switched to a different script or enabled {@code --audio}/{@code --braille} in the GUI),
+	 * the scope is expanded cleanly and the SPI layer is reloaded.
+	 */
+	public static synchronized SimpleAPI getInstanceForScript(String scriptId, Map<String, List<String>> options) {
+		ClassLoader base = getBaseClassLoader();
+		if (INSTANCE != null && INSTANCE_ALLOWED_JARS == null) {
+			Thread.currentThread().setContextClassLoader(base);
+			return INSTANCE;
+		}
+		Set<String> needed = ScriptScopeClassLoader.resolveAllowedJars(scriptId, options);
+		if (needed == null || needed.isEmpty()) {
+			return getUnfilteredInstance();
+		}
+		if (INSTANCE != null && INSTANCE_ALLOWED_JARS.containsAll(needed)) {
+			Thread.currentThread().setContextClassLoader(INSTANCE_CLASS_LOADER);
+			return INSTANCE;
+		}
+		Set<String> target = new HashSet<>(needed);
+		if (INSTANCE_ALLOWED_JARS != null) {
+			target.addAll(INSTANCE_ALLOWED_JARS);
+		}
+		ClassLoader scoped = ScriptScopeClassLoader.create(base, target);
+		return initWithClassLoader(scoped, Collections.unmodifiableSet(target));
 	}
 }

@@ -16,7 +16,6 @@ import org.daisy.pipeline.job.Job;
 import java.util.List;
 
 import api.CommandLineJob;
-import api.ScriptScopeClassLoader;
 import api.SimpleAPI;
 
 public class CommandLineInterface {
@@ -80,16 +79,16 @@ public class CommandLineInterface {
 			{
 				case Descriptors:
 					System.out.println("Retrieving all descriptors...");
-					scriptsDescriptors = SimpleAPI.getInstance().getScripts(true);
+					scriptsDescriptors = SimpleAPI.getUnfilteredInstance().getScripts(true);
 					System.out.println("Writing scripts descriptors to " + new java.io.File(outputDirectory, "scripts.xml").getAbsolutePath());
 					java.nio.file.Files.write(java.nio.file.Paths.get(outputDirectory, "scripts.xml"), scriptsDescriptors.getBytes());
-					datatypesDescriptors = SimpleAPI.getInstance().getDatatypes();
+					datatypesDescriptors = SimpleAPI.getUnfilteredInstance().getDatatypes();
 					System.out.println("Writing datatypes descriptors to " + new java.io.File(outputDirectory, "datatypes.xml").getAbsolutePath());
 					java.nio.file.Files.write(java.nio.file.Paths.get(outputDirectory, "datatypes.xml"), datatypesDescriptors.getBytes());
 					break;
 				case Scripts:
 					System.out.println("Retrieving scripts descriptors...");
-					result = SimpleAPI.getInstance().getScripts(true);
+					result = SimpleAPI.getUnfilteredInstance().getScripts(true);
 					java.nio.file.Files.write(java.nio.file.Paths.get(outputFile), result.getBytes());
 					break;
 				case ScriptDetails:
@@ -98,16 +97,14 @@ public class CommandLineInterface {
 						throw new Exception("The 'id' option is required for the ScriptDetails command");
 					}
 					String scriptId = options.get("id").get(0);
-					Thread.currentThread().setContextClassLoader(
-						ScriptScopeClassLoader.forScript(scriptId, Thread.currentThread().getContextClassLoader()));
 					System.out.println("Retrieving details for script " + scriptId + "...");
-					result = SimpleAPI.getInstance().getScriptDetails(scriptId);
+					result = SimpleAPI.getInstanceForScript(scriptId, java.util.Collections.<String, List<String>>emptyMap()).getScriptDetails(scriptId);
 					System.out.println("Writing script details to " + outputFile);
 					java.nio.file.Files.write(java.nio.file.Paths.get(outputFile), result.getBytes());
 					break;
 				case Datatypes:
 					System.out.println("Retrieving datatypes descriptors...");
-					result = SimpleAPI.getInstance().getDatatypes();
+					result = SimpleAPI.getUnfilteredInstance().getDatatypes();
 					System.out.println("Writing datatypes to " + outputFile);
 					java.nio.file.Files.write(java.nio.file.Paths.get(outputFile), result.getBytes());
 					break;
@@ -118,13 +115,13 @@ public class CommandLineInterface {
 					}
 					String datatypeId = options.get("id").get(0);
 					System.out.println("Retrieving details for datatype " + datatypeId + "...");
-					result = SimpleAPI.getInstance().getDatatypeDetails(datatypeId);
+					result = SimpleAPI.getUnfilteredInstance().getDatatypeDetails(datatypeId);
 					System.out.println("Writing datatype details to " + outputFile);
 					java.nio.file.Files.write(java.nio.file.Paths.get(outputFile), result.getBytes());
 					break;
 				case SettableProperties:
 					System.out.println("Retrieving settable properties descriptors...");
-					result = SimpleAPI.getInstance().getSettableProperties();
+					result = SimpleAPI.getUnfilteredInstance().getSettableProperties();
 					System.out.println("Writing settable properties to " + outputFile);
 					java.nio.file.Files.write(java.nio.file.Paths.get(outputFile), result.getBytes());
 					break;
@@ -186,9 +183,7 @@ public class CommandLineInterface {
 			for(Map.Entry<String, List<String>> entry : options.entrySet()) {
 				System.out.println("--" + entry.getKey() + " = " + entry.getValue());
 			}
-			Thread.currentThread().setContextClassLoader(
-				ScriptScopeClassLoader.forScript(scriptOrCommand, options, Thread.currentThread().getContextClassLoader()));
-			job = SimpleAPI.getInstance().startJob(scriptOrCommand, options);
+			job = SimpleAPI.getInstanceForScript(scriptOrCommand, options).startJob(scriptOrCommand, options);
 		} catch (IllegalArgumentException e) {
 			System.err.println(e.getMessage());
 			System.exit(1);

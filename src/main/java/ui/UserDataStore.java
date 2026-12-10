@@ -90,6 +90,10 @@ public class UserDataStore {
         return new File(getUserDataFolder(), "datatypes.xml");
     }
 
+    public static File getPropertiesCacheFile() {
+        return new File(getUserDataFolder(), "properties.xml");
+    }
+
     public static File getUserSettingsFile() {
         return new File(getUserDataFolder(), "user-settings.xml");
     }
@@ -116,24 +120,42 @@ public class UserDataStore {
         return computeAndCacheDatatypes();
     }
 
+    /**
+     * Get the cached settable properties XML, computing and caching it through
+     * {@link SimpleAPI#getSettableProperties()} when missing.
+     */
+    public static String getPropertiesXml() throws Exception {
+        File f = getPropertiesCacheFile();
+        if (f.isFile())
+            return readFile(f);
+        return computeAndCacheProperties();
+    }
+
     public static String computeAndCacheScripts() throws Exception {
-        String xml = SimpleAPI.getInstance().getScripts(true);
+        String xml = SimpleAPI.getUnfilteredInstance().getScripts(true);
         writeFile(getScriptsCacheFile(), xml);
         return xml;
     }
 
     public static String computeAndCacheDatatypes() throws Exception {
-        String xml = SimpleAPI.getInstance().getDatatypes();
+        String xml = SimpleAPI.getUnfilteredInstance().getDatatypes();
         writeFile(getDatatypesCacheFile(), xml);
         return xml;
     }
 
+    public static String computeAndCacheProperties() throws Exception {
+        String xml = SimpleAPI.getUnfilteredInstance().getSettableProperties();
+        writeFile(getPropertiesCacheFile(), xml);
+        return xml;
+    }
+
     /**
-     * Recompute both caches (called when settings are saved).
+     * Recompute all definition caches (called when pipeline properties are changed).
      */
     public static void recomputeCaches() throws Exception {
         computeAndCacheScripts();
         computeAndCacheDatatypes();
+        computeAndCacheProperties();
     }
 
     /**

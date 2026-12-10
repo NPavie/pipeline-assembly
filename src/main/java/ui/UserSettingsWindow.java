@@ -191,7 +191,7 @@ public class UserSettingsWindow {
         new SwingWorker<List<PropertyDef>, Void>() {
             @Override
             protected List<PropertyDef> doInBackground() throws Exception {
-                String xml = SimpleAPI.getInstance().getSettableProperties();
+                String xml = UserDataStore.getPropertiesXml();
                 return UserDataStore.parseProperties(xml);
             }
             @Override
@@ -417,6 +417,7 @@ public class UserSettingsWindow {
     private void onSave() {
         commitCurrentScriptOptions();
         UserSettings settings = UserSettings.getInstance();
+        Map<String, String> previousProperties = new LinkedHashMap<>(settings.getProperties());
         settings.setDefaultResult(defaultResultField.getText().trim());
         for (Map.Entry<String, JComponent> e : propertyEditors.entrySet()) {
             String value = FormFields.getValue(e.getValue());
@@ -426,6 +427,7 @@ public class UserSettingsWindow {
             else
                 settings.setPropertyValue(e.getKey(), value);
         }
+        boolean propertiesChanged = !previousProperties.equals(settings.getProperties());
         for (Map.Entry<String, Map<String, String>> e : editedScriptOptions.entrySet()) {
             settings.clearScriptDefaults(e.getKey());
             for (Map.Entry<String, String> o : e.getValue().entrySet())
@@ -438,14 +440,21 @@ public class UserSettingsWindow {
                 "Save error", JOptionPane.ERROR_MESSAGE);
             return;
         }
-        // apply the properties to the pipeline
-        settings.applyPropertiesToPipeline();
-        // recompute the cached definitions of scripts and datatypes before closing
+        boolean cachesExist = UserDataStore.getScriptsCacheFile().isFile()
+                && UserDataStore.getDatatypesCacheFile().isFile()
+                && UserDataStore.getPropertiesCacheFile().isFile();
+        if (!propertiesChanged && cachesExist) {
+            dialog.dispose();
+            return;
+        }
+        // apply changed properties to the pipeline and recompute caches off the EDT
         saveButton.setEnabled(false);
         statusLabel.setText("Reenabling...");
         new SwingWorker<Void, Void>() {
             @Override
             protected Void doInBackground() throws Exception {
+                SimpleAPI.getUnfilteredInstance();
+                settings.applyPropertiesToPipeline();
                 UserDataStore.recomputeCaches();
                 return null;
             }

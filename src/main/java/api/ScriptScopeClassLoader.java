@@ -96,6 +96,41 @@ public class ScriptScopeClassLoader extends ClassLoader {
     }
 
     /**
+     * Create a {@link ScriptScopeClassLoader} restricting module SPI discovery to the given JAR
+     * file names.
+     */
+    public static ClassLoader create(ClassLoader parent, Set<String> allowedModuleJars) {
+        return new ScriptScopeClassLoader(parent, Collections.unmodifiableSet(new HashSet<>(allowedModuleJars)));
+    }
+
+    /**
+     * Resolve the set of allowed module JAR file names for the given {@code scriptId} and CLI
+     * {@code options}, or return {@code null} if filtering is disabled or the script cannot be
+     * scoped safely (caller should use the unfiltered classpath).
+     */
+    public static Set<String> resolveAllowedJars(String scriptId, Map<String, List<String>> options) {
+        if (scriptId == null || scriptId.isEmpty()) {
+            return null;
+        }
+        if ("false".equalsIgnoreCase(System.getProperty(FILTER_PROP))) {
+            return null;
+        }
+        try {
+            List<File> moduleJars = discoverModuleJars();
+            if (moduleJars.isEmpty()) {
+                return null;
+            }
+            Set<String> base = resolveBaseModuleJars(scriptId, moduleJars);
+            if (base == null || base.isEmpty()) {
+                return null;
+            }
+            return expandOptionalSubsystems(scriptId, options, base, moduleJars);
+        } catch (Throwable t) {
+            return null;
+        }
+    }
+
+    /**
      * Build a script-scoped context {@link ClassLoader} for the given {@code scriptId} without
      * CLI option context (e.g. for metadata commands like {@code script --id ...}).
      */
@@ -115,27 +150,11 @@ public class ScriptScopeClassLoader extends ClassLoader {
      * XProc libraries so pipelines compile cleanly with zero providers bound.
      */
     public static ClassLoader forScript(String scriptId, Map<String, List<String>> options, ClassLoader parent) {
-        if (scriptId == null || scriptId.isEmpty()) {
+        Set<String> allowed = resolveAllowedJars(scriptId, options);
+        if (allowed == null || allowed.isEmpty()) {
             return parent;
         }
-        if ("false".equalsIgnoreCase(System.getProperty(FILTER_PROP))) {
-            return parent;
-        }
-        try {
-            List<File> moduleJars = discoverModuleJars();
-            if (moduleJars.isEmpty()) {
-                return parent;
-            }
-            Set<String> base = resolveBaseModuleJars(scriptId, moduleJars);
-            if (base == null || base.isEmpty()) {
-                return parent;
-            }
-            Set<String> allowed = expandOptionalSubsystems(scriptId, options, base, moduleJars);
-            return new ScriptScopeClassLoader(parent, allowed);
-        } catch (Throwable t) {
-            // Never break startup if dependency resolution fails; fall back cleanly.
-            return parent;
-        }
+        return create(parent, allowed);
     }
 
     @Override

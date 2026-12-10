@@ -53,7 +53,7 @@ public class ScriptScopeClassLoader extends ClassLoader {
     private static final String PIPELINE1_JAR_PREFIX = "org.daisy.pipeline.pipeline1-adapter-";
     private static final String SERVICES_PREFIX = "META-INF/services/";
     private static final String CACHE_FILE_NAME = "cli-script-modules.cache";
-    private static final String CACHE_VERSION = "v1";
+    private static final String CACHE_VERSION = "v2";
 
     private static final Pattern URI_ATTR_NAME_FIRST =
         Pattern.compile("<uri\\s+[^>]*name=\"([^\"]+)\"[^>]*uri=\"([^\"]+)\"");
@@ -96,10 +96,25 @@ public class ScriptScopeClassLoader extends ClassLoader {
     }
 
     /**
-     * Build a script-scoped context {@link ClassLoader} for the given {@code scriptId}, or return
-     * {@code parent} unchanged if filtering is disabled or the script cannot be scoped safely.
+     * Build a script-scoped context {@link ClassLoader} for the given {@code scriptId} without
+     * CLI option context (e.g. for metadata commands like {@code script --id ...}).
      */
     public static ClassLoader forScript(String scriptId, ClassLoader parent) {
+        return forScript(scriptId, Collections.<String, List<String>>emptyMap(), parent);
+    }
+
+    /**
+     * Build a script-scoped context {@link ClassLoader} for the given {@code scriptId} and CLI
+     * {@code options}, or return {@code parent} unchanged if filtering is disabled or the script
+     * cannot be scoped safely.
+     *
+     * <p>Heavy optional subsystems (Braille translators/Liblouis/Libhyphen/Dotify, TTS engines,
+     * MathCAT) are only expanded into the allowed JAR set when the script itself requires them or
+     * the supplied CLI options enable them. Host modules ({@code braille-common},
+     * {@code tts-common}, {@code audio-common}) remain present whenever statically imported by
+     * XProc libraries so pipelines compile cleanly with zero providers bound.
+     */
+    public static ClassLoader forScript(String scriptId, Map<String, List<String>> options, ClassLoader parent) {
         if (scriptId == null || scriptId.isEmpty()) {
             return parent;
         }
@@ -111,10 +126,11 @@ public class ScriptScopeClassLoader extends ClassLoader {
             if (moduleJars.isEmpty()) {
                 return parent;
             }
-            Set<String> allowed = resolveAllowedModuleJars(scriptId, moduleJars);
-            if (allowed == null || allowed.isEmpty()) {
+            Set<String> base = resolveBaseModuleJars(scriptId, moduleJars);
+            if (base == null || base.isEmpty()) {
                 return parent;
             }
+            Set<String> allowed = expandOptionalSubsystems(scriptId, options, base, moduleJars);
             return new ScriptScopeClassLoader(parent, allowed);
         } catch (Throwable t) {
             // Never break startup if dependency resolution fails; fall back cleanly.
@@ -189,7 +205,7 @@ public class ScriptScopeClassLoader extends ClassLoader {
         return new ArrayList<>(byName.values());
     }
 
-    private static Set<String> resolveAllowedModuleJars(String scriptId, List<File> moduleJars) throws Exception {
+    private static Set<String> resolveBaseModuleJars(String scriptId, List<File> moduleJars) throws Exception {
         String fingerprint = computeFingerprint(moduleJars);
         File cacheFile = getCacheFile();
         Properties cache = loadCache(cacheFile, fingerprint);
@@ -208,8 +224,8 @@ public class ScriptScopeClassLoader extends ClassLoader {
             return result;
         }
 
-        // Cache miss: compute transitive module JAR closure via file-level reachability
-        Set<String> resolved = computeScriptClosure(scriptId, moduleJars);
+        // Cache miss: compute base transitive module JAR closure via file-level reachability
+        Set<String> resolved = computeBaseScriptClosure(scriptId, moduleJars);
         if (resolved == null) {
             cache.setProperty("script." + scriptId, "");
         } else {
@@ -226,7 +242,127 @@ public class ScriptScopeClassLoader extends ClassLoader {
         return resolved;
     }
 
-    private static Set<String> computeScriptClosure(String scriptId, List<File> moduleJars) throws IOException {
+    private static Set<String> expandOptionalSubsystems(
+            String scriptId,
+            Map<String, List<String>> options,
+            Set<String> baseJars,
+            List<File> moduleJars) {
+        List<String> allJarNames = new ArrayList<>(moduleJars.size());
+        for (File jar : moduleJars) {
+            allJarNames.add(jar.getName());
+        }
+
+        boolean includeBraille = needsBraille(scriptId, options);
+        boolean includeTts = needsTts(scriptId, options);
+
+        Set<String> expanded = new HashSet<>(baseJars);
+        for (String j : baseJars) {
+            if (j.contains("file-utils-")) {
+                addMatchingJars(allJarNames, expanded, "html-utils-");
+            }
+            if (includeBraille && (j.contains("braille-common-") || j.contains("braille-css-utils-")
+                    || j.contains("dotify-utils-") || j.contains("pef-utils-"))) {
+                addMatchingJars(allJarNames, expanded, ".braille.");
+                addMatchingJars(allJarNames, expanded, "mathcat-adapter-");
+                addMatchingJars(allJarNames, expanded, "asciimath-utils-");
+            }
+            if (includeTts && (j.contains("tts-common-") || j.contains("audio-common-"))) {
+                addMatchingJars(allJarNames, expanded, ".tts-");
+                addMatchingJars(allJarNames, expanded, ".audio-");
+                addMatchingJars(allJarNames, expanded, "mathcat-adapter-");
+                addMatchingJars(allJarNames, expanded, "asciimath-utils-");
+            }
+            if (j.contains("ocr-utils-")) {
+                addMatchingJars(allJarNames, expanded, ".ocr-");
+            }
+        }
+
+        // Include native platform fragment JARs (e.g. liblouis-utils-6.5.0-windows.jar)
+        Set<String> withFragments = new HashSet<>(expanded);
+        for (String j : expanded) {
+            if (j.endsWith(".jar")) {
+                String prefix = j.substring(0, j.length() - 4) + "-";
+                for (String cand : allJarNames) {
+                    if (cand.startsWith(prefix)) {
+                        withFragments.add(cand);
+                    }
+                }
+            }
+        }
+        return withFragments;
+    }
+
+    private static boolean needsBraille(String scriptId, Map<String, List<String>> options) {
+        String id = scriptId.toLowerCase();
+        if (id.contains("pef") || id.contains("braille")) {
+            return true;
+        }
+        if (options == null || options.isEmpty()) {
+            return false;
+        }
+        for (Map.Entry<String, List<String>> e : options.entrySet()) {
+            String key = e.getKey().toLowerCase();
+            if (key.contains("braille") || key.contains("pef") || key.equals("transform")) {
+                if (hasTruthyOptionValue(e.getValue())) {
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+
+    private static boolean needsTts(String scriptId, Map<String, List<String>> options) {
+        String id = scriptId.toLowerCase();
+        if (id.contains("mp3") || id.contains("audio") || id.contains("tts")) {
+            return true;
+        }
+        // epub3-to-epub3 defaults --audio to 'default' (which may run TTS unless explicitly disabled)
+        if ("epub3-to-epub3".equals(id)) {
+            if (options == null || !options.containsKey("audio")) {
+                return true;
+            }
+            return hasTruthyOptionValue(options.get("audio"));
+        }
+        // daisy3-to-epub3 / daisy202-to-epub3 may transcode existing audio unless mediaoverlays=false
+        if ("daisy3-to-epub3".equals(id) || "daisy202-to-epub3".equals(id)) {
+            if (options != null && options.containsKey("mediaoverlays")
+                    && !hasTruthyOptionValue(options.get("mediaoverlays"))) {
+                return false;
+            }
+            return true;
+        }
+        if (options == null || options.isEmpty()) {
+            return false;
+        }
+        for (Map.Entry<String, List<String>> e : options.entrySet()) {
+            String key = e.getKey().toLowerCase();
+            if (key.equals("audio") || key.equals("tts-config") || key.equals("include-tts-log")) {
+                if (hasTruthyOptionValue(e.getValue())) {
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+
+    private static boolean hasTruthyOptionValue(List<String> values) {
+        if (values == null || values.isEmpty()) {
+            return false;
+        }
+        for (String v : values) {
+            if (v == null) continue;
+            String trimmed = v.trim();
+            if (!trimmed.isEmpty()
+                    && !"false".equalsIgnoreCase(trimmed)
+                    && !"none".equalsIgnoreCase(trimmed)
+                    && !"off".equalsIgnoreCase(trimmed)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static Set<String> computeBaseScriptClosure(String scriptId, List<File> moduleJars) throws IOException {
         List<String> rootScripts = COMPOSITE_SCRIPTS.containsKey(scriptId)
             ? COMPOSITE_SCRIPTS.get(scriptId)
             : Collections.singletonList(scriptId);
@@ -350,45 +486,14 @@ public class ScriptScopeClassLoader extends ClassLoader {
                 }
             }
 
-            // Expand dynamic SPI plugin groups ONLY when their host module was actually reached
-            Set<String> expanded = new HashSet<>(visitedJars);
+            // Always include LexService providers when nlp-common is reached (lightweight)
+            Set<String> base = new HashSet<>(visitedJars);
             for (String j : visitedJars) {
-                if (j.contains("file-utils-")) {
-                    addMatchingJars(allJarNames, expanded, "html-utils-");
-                }
-                if (j.contains("braille-common-") || j.contains("braille-css-utils-")
-                        || j.contains("dotify-utils-") || j.contains("pef-utils-")) {
-                    addMatchingJars(allJarNames, expanded, ".braille.");
-                    addMatchingJars(allJarNames, expanded, "mathcat-adapter-");
-                    addMatchingJars(allJarNames, expanded, "asciimath-utils-");
-                }
-                if (j.contains("tts-common-") || j.contains("audio-common-")) {
-                    addMatchingJars(allJarNames, expanded, ".tts-");
-                    addMatchingJars(allJarNames, expanded, ".audio-");
-                    addMatchingJars(allJarNames, expanded, "mathcat-adapter-");
-                    addMatchingJars(allJarNames, expanded, "asciimath-utils-");
-                }
-                if (j.contains("ocr-utils-")) {
-                    addMatchingJars(allJarNames, expanded, ".ocr-");
-                }
                 if (j.contains("nlp-common-")) {
-                    expanded.addAll(lexServiceJars);
+                    base.addAll(lexServiceJars);
                 }
             }
-
-            // Include native platform fragment JARs (e.g. liblouis-utils-6.5.0-windows.jar)
-            Set<String> withFragments = new HashSet<>(expanded);
-            for (String j : expanded) {
-                if (j.endsWith(".jar")) {
-                    String prefix = j.substring(0, j.length() - 4) + "-";
-                    for (String cand : allJarNames) {
-                        if (cand.startsWith(prefix)) {
-                            withFragments.add(cand);
-                        }
-                    }
-                }
-            }
-            return withFragments;
+            return base;
         } finally {
             for (ZipFile zf : zipFiles.values()) {
                 try {

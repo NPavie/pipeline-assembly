@@ -187,7 +187,7 @@ public class CommandLineInterface {
 				System.out.println("--" + entry.getKey() + " = " + entry.getValue());
 			}
 			Thread.currentThread().setContextClassLoader(
-				ScriptScopeClassLoader.forScript(scriptOrCommand, Thread.currentThread().getContextClassLoader()));
+				ScriptScopeClassLoader.forScript(scriptOrCommand, options, Thread.currentThread().getContextClassLoader()));
 			job = SimpleAPI.getInstance().startJob(scriptOrCommand, options);
 		} catch (IllegalArgumentException e) {
 			System.err.println(e.getMessage());

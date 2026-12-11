@@ -3457,6 +3457,40 @@
       </build>
     </profile>
     <profile>
+      <id>assemble-linux-embedded-zip</id>
+      <build>
+        <plugins>
+          <plugin>
+            <artifactId>maven-assembly-plugin</artifactId>
+            <executions>
+              <execution>
+                <id>default-cli</id> <!-- run directly from Makefile -->
+                <!-- <id>assemble-win-embedded-zip</id> -->
+                <!-- <phase>prepare-package</phase> -->
+                <goals>
+                  <goal>single</goal>
+                </goals>
+                <configuration>
+                  <attach>false</attach> <!-- installed by Makefile -->
+                  <formats>
+                    <format>zip</format>
+                  </formats>
+                  <descriptors>
+                    <descriptor>src/main/assembly/dist-linux-embedded.xml</descriptor>
+                  </descriptors>
+                  <filters>
+                    <filter>src/main/assembly/dist.properties</filter>
+                    <filter>src/main/assembly/dist-linux-embedded.properties</filter>
+                  </filters>
+                  <appendAssemblyId>true</appendAssemblyId>
+                </configuration>
+              </execution>
+            </executions>
+          </plugin>
+        </plugins>
+      </build>
+    </profile>
+    <profile>
       <id>package-exe</id>
       <properties>
         <nsis.scriptfile>${project.build.directory}/nsis/installer.nsi</nsis.scriptfile>

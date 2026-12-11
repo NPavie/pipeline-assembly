@@ -73,6 +73,7 @@ deb-cli     : $(INSTALL_DIR)/assembly-$(assembly/VERSION)$(CLASSIFIER)-cli.deb
 rpm-cli     : $(INSTALL_DIR)/assembly-$(assembly/VERSION)$(CLASSIFIER)-cli.rpm
 
 zip-win-embedded : $(INSTALL_DIR)/assembly-$(assembly/VERSION)$(CLASSIFIER)-win-embedded.zip
+zip-linux-embedded : $(INSTALL_DIR)/assembly-$(assembly/VERSION)$(CLASSIFIER)-linux-embedded.zip
 
 .PHONY : release-descriptor
 release-descriptor : target/release-descriptor/releaseDescriptor.xml
@@ -82,7 +83,8 @@ target/release-descriptor/releaseDescriptor.xml : mvn -Pgenerate-release-descrip
 $(INSTALL_DIR)/assembly-$(assembly/VERSION)$(CLASSIFIER)-linux.zip   \
 $(INSTALL_DIR)/assembly-$(assembly/VERSION)$(CLASSIFIER)-mac.zip     \
 $(INSTALL_DIR)/assembly-$(assembly/VERSION)$(CLASSIFIER)-win.zip     \
-$(INSTALL_DIR)/assembly-$(assembly/VERSION)$(CLASSIFIER)-win-embedded.zip     : $(INSTALL_DIR)/assembly-$(assembly/VERSION)$(CLASSIFIER)% : target/assembly-$(assembly/VERSION)%
+$(INSTALL_DIR)/assembly-$(assembly/VERSION)$(CLASSIFIER)-win-embedded.zip     \
+$(INSTALL_DIR)/assembly-$(assembly/VERSION)$(CLASSIFIER)-linux-embedded.zip     : $(INSTALL_DIR)/assembly-$(assembly/VERSION)$(CLASSIFIER)% : target/assembly-$(assembly/VERSION)%
 ifndef DUMP_PROFILES
 	exec("$(SHELL)", $(call quote-for-java,$(MVN)), "--",                                                      \
 	     "install:install-file",                                                                               \
@@ -217,6 +219,16 @@ target/assembly-$(assembly/VERSION)-win-embedded.zip                           :
 																					 -Pbuild-jre-win32
 ifndef DUMP_PROFILES
 	exec("$(SHELL)", $(call quote-for-java,$(MVN)), "--", "assembly:single", "-Passemble-win-embedded-zip");
+endif
+
+target/assembly-$(assembly/VERSION)-linux-embedded.zip                           : mvn -Pwithout-persistence \
+																					 -Pwithout-webservice \
+                                                                                     -Pwithout-cli \
+                                                                                     -Pwith-simple-api \
+                                                                                     -Pcopy-artifacts \
+                                                                                     -Pbuild-jre-linux
+ifndef DUMP_PROFILES
+	exec("$(SHELL)", $(call quote-for-java,$(MVN)), "--", "assembly:single", "-Passemble-linux-embedded-zip");
 endif
 
 $(INSTALL_DIR)/assembly-$(assembly/VERSION)$(CLASSIFIER)-cli.deb              : mvn -Pcopy-artifacts \

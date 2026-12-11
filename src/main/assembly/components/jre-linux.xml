@@ -1,0 +1,8 @@
+<component>
+  <fileSets>
+    <fileSet>
+      <directory>jre/target/maven-jlink/classifiers/linux</directory>
+      <outputDirectory>jre</outputDirectory>
+    </fileSet>
+  </fileSets>
+</component>

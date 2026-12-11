@@ -3,6 +3,8 @@ package api;
 import java.io.File;
 import java.io.FileNotFoundException;
 import java.io.StringWriter;
+import java.lang.reflect.InvocationTargetException;
+import java.lang.reflect.Method;
 import java.net.URISyntaxException;
 import java.text.DateFormat;
 import java.text.SimpleDateFormat;
@@ -28,6 +30,7 @@ import org.daisy.pipeline.datatypes.DatatypeRegistry;
 import org.daisy.pipeline.datatypes.DatatypeService;
 import org.daisy.pipeline.job.JobFactory;
 import org.daisy.pipeline.script.Script;
+import org.daisy.pipeline.script.ScriptOption;
 import org.daisy.pipeline.script.ScriptRegistry;
 import org.daisy.pipeline.script.ScriptService;
 import org.daisy.pipeline.script.XProcScriptService;
@@ -108,7 +111,7 @@ public class SimpleAPI {
 		for (XProcScriptService s : ServiceLoader.load(XProcScriptService.class)) {
 			if (scriptName.equals(s.getId())) {
 				for (StaxXProcScriptParser parser : ServiceLoader.load(StaxXProcScriptParser.class)) {
-					return parser.parse(s);
+					return parseXProcScript(s, parser);
 				}
 				break;
 			}
@@ -124,12 +127,46 @@ public class SimpleAPI {
 		return scriptService.load();
 	}
 
+	private Script parseXProcScript(XProcScriptService service, StaxXProcScriptParser parser) {
+		// Attach parser via package-private XProcScriptService.setParser(...) and delegate to
+		// ScriptService.load() so we remain binary-compatible across framework-core versions where
+		// StaxXProcScriptParser.parse(...) changed signature (e.g. 12.1.0 parse(XProcScriptService)
+		// vs 12.1.1+ parse(XProcScriptService, Map<String,String>)) and preserve global property
+		// snapshot handling in newer versions.
+		try {
+			Method setParser = XProcScriptService.class.getDeclaredMethod("setParser", StaxXProcScriptParser.class);
+			setParser.setAccessible(true);
+			setParser.invoke(service, parser);
+			ScriptService<?> scriptService = service;
+			return scriptService.load();
+		} catch (InvocationTargetException e) {
+			Throwable cause = e.getCause();
+			if (cause instanceof RuntimeException) {
+				throw (RuntimeException) cause;
+			}
+			if (cause instanceof Error) {
+				throw (Error) cause;
+			}
+			throw new RuntimeException(cause);
+		} catch (ReflectiveOperationException e) {
+			ScriptService<?> scriptService = scriptRegistry.getScript(service.getId());
+			if (scriptService != null) {
+				return scriptService.load();
+			}
+			throw new RuntimeException("Failed to initialize XProcScriptService parser for " + service.getId(), e);
+		}
+	}
+
 	public CommandLineJob startJob(String scriptName, Map<String,? extends Iterable<String>> options)
 			throws IllegalArgumentException, FileNotFoundException, URISyntaxException {
 		System.out.println(dateFormat.format(new java.util.Date()) + " : Loading conversion script ... ");
 		Script script = loadScript(scriptName);
 		System.out.println(dateFormat.format(new java.util.Date()) + " : Creating a conversion job ... ");
 		File fileBase = new File(System.getProperty("org.daisy.pipeline.cli.cwd", "."));
+		// DEBUG : Print list of options for checking available script options
+		// for (ScriptOption opt : script.getOptions()) {
+		// 	System.out.println("[INFO] Available option: " + opt.getName());
+		// }
 		CommandLineJobParser parser = new CommandLineJobParser(script, fileBase);
 		for (Map.Entry<String,? extends Iterable<String>> e : options.entrySet())
 			for (String value : e.getValue()) {

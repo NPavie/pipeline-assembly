@@ -1,0 +1,200 @@
+name: Build Embedded Distributions
+
+on:
+  workflow_dispatch:
+    inputs:
+      target:
+        description: 'Embedded distribution(s) to build'
+        required: true
+        default: 'both'
+        type: choice
+        options:
+          - both
+          - windows
+          - linux
+  push:
+    tags:
+      - 'v*'
+
+permissions:
+  contents: read
+
+jobs:
+  build-windows-embedded:
+    name: Build Windows Embedded ZIP
+    if: github.event_name != 'workflow_dispatch' || inputs.target == 'both' || inputs.target == 'windows'
+    runs-on: windows-latest
+    timeout-minutes: 45
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Java 8
+        uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: '8'
+          cache: 'maven'
+
+      - name: Ensure Maven 3.9+
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $fallbackVersion = '3.9.12'
+          $needsInstall = $true
+          $mvnCmd = Get-Command mvn -ErrorAction SilentlyContinue
+          if ($mvnCmd) {
+            $versionOutput = (& mvn -B -version 2>&1) | Out-String
+            if ($versionOutput -match 'Apache Maven (\d+)\.(\d+)') {
+              $major = [int]$Matches[1]
+              $minor = [int]$Matches[2]
+              if ($major -gt 3 -or ($major -eq 3 -and $minor -ge 9)) {
+                Write-Host "Using preinstalled Apache Maven $major.$minor"
+                $needsInstall = $false
+              }
+            }
+          }
+          if ($needsInstall) {
+            Write-Host "Installing Apache Maven $fallbackVersion..."
+            $archive = Join-Path $env:RUNNER_TEMP "apache-maven-$fallbackVersion-bin.zip"
+            $installDir = Join-Path $env:RUNNER_TEMP 'maven'
+            $url = "https://archive.apache.org/dist/maven/maven-3/$fallbackVersion/binaries/apache-maven-$fallbackVersion-bin.zip"
+            Invoke-WebRequest -Uri $url -OutFile $archive
+            Expand-Archive -Path $archive -DestinationPath $installDir -Force
+            $mvnBin = Join-Path $installDir "apache-maven-$fallbackVersion\bin"
+            Add-Content -Path $env:GITHUB_PATH -Value $mvnBin
+          }
+
+      - name: Verify build tools
+        shell: cmd
+        run: |
+          java -version
+          call mvn -B -version
+          .\make.exe --version
+
+      - name: Clean cached assembly output
+        shell: pwsh
+        run: Remove-Item -Recurse -Force "$env:USERPROFILE\.m2\repository\org\daisy\pipeline\assembly" -ErrorAction SilentlyContinue
+
+      - name: Build Windows embedded ZIP
+        shell: cmd
+        run: .\make.exe zip-win-embedded
+
+      - name: Upload Windows embedded ZIP artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: win-embedded
+          path: target/assembly-*-win-embedded.zip
+          if-no-files-found: error
+
+      - name: Exclude assembly output from Maven cache
+        if: always()
+        shell: pwsh
+        run: Remove-Item -Recurse -Force "$env:USERPROFILE\.m2\repository\org\daisy\pipeline\assembly" -ErrorAction SilentlyContinue
+
+  build-linux-embedded:
+    name: Build Linux Embedded ZIP
+    if: github.event_name != 'workflow_dispatch' || inputs.target == 'both' || inputs.target == 'linux'
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Java 8
+        uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: '8'
+          cache: 'maven'
+
+      - name: Ensure Maven 3.9+
+        shell: bash
+        run: |
+          set -euo pipefail
+          FALLBACK_VERSION="3.9.12"
+          NEEDS_INSTALL=true
+          if command -v mvn >/dev/null 2>&1; then
+            MVN_VERSION=$(mvn -B -version | awk '/Apache Maven/{print $3; exit}')
+            MVN_MAJOR=$(echo "$MVN_VERSION" | cut -d. -f1)
+            MVN_MINOR=$(echo "$MVN_VERSION" | cut -d. -f2)
+            if [ -n "$MVN_MAJOR" ] && { [ "$MVN_MAJOR" -gt 3 ] || { [ "$MVN_MAJOR" -eq 3 ] && [ "${MVN_MINOR:-0}" -ge 9 ]; }; }; then
+              echo "Using preinstalled Apache Maven ${MVN_VERSION}"
+              NEEDS_INSTALL=false
+            fi
+          fi
+          if [ "$NEEDS_INSTALL" = true ]; then
+            echo "Installing Apache Maven ${FALLBACK_VERSION}..."
+            ARCHIVE="${RUNNER_TEMP}/apache-maven-${FALLBACK_VERSION}-bin.tar.gz"
+            INSTALL_DIR="${RUNNER_TEMP}/maven"
+            URL="https://archive.apache.org/dist/maven/maven-3/${FALLBACK_VERSION}/binaries/apache-maven-${FALLBACK_VERSION}-bin.tar.gz"
+            curl -fsSL "$URL" -o "$ARCHIVE"
+            mkdir -p "$INSTALL_DIR"
+            tar -xzf "$ARCHIVE" -C "$INSTALL_DIR"
+            echo "${INSTALL_DIR}/apache-maven-${FALLBACK_VERSION}/bin" >> "$GITHUB_PATH"
+          fi
+
+      - name: Verify build tools
+        shell: bash
+        run: |
+          java -version
+          mvn -B -version
+          make --version
+
+      - name: Clean cached assembly output
+        shell: bash
+        run: rm -rf "$HOME/.m2/repository/org/daisy/pipeline/assembly"
+
+      - name: Build Linux embedded ZIP
+        shell: bash
+        run: make zip-linux-embedded
+
+      - name: Upload Linux embedded ZIP artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: linux-embedded
+          path: target/assembly-*-linux-embedded.zip
+          if-no-files-found: error
+
+      - name: Exclude assembly output from Maven cache
+        if: always()
+        shell: bash
+        run: rm -rf "$HOME/.m2/repository/org/daisy/pipeline/assembly"
+
+  draft-release:
+    name: Create Draft GitHub Release
+    needs:
+      - build-windows-embedded
+      - build-linux-embedded
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Download built artifacts
+        uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+
+      - name: List release assets
+        shell: bash
+        run: ls -lh dist/*.zip
+
+      - name: Create or update draft release
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          TAG="${GITHUB_REF_NAME}"
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            echo "Release ${TAG} already exists; updating assets..."
+            gh release upload "$TAG" dist/*.zip --clobber
+          else
+            gh release create "$TAG" dist/*.zip \
+              --draft \
+              --title "$TAG" \
+              --generate-notes
+          fi
